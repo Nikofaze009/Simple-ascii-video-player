@@ -1,0 +1,31 @@
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Video files (if you don't want to commit test videos)
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.wmv
+*.flv
+*.webm
+*.m4v
+
+# PowerShell execution policy files
+*.ps1.log
+
+# Temporary files
+*.tmp
+*.temp
+*~
+
+# IDE/Editor files
+.vscode/
+*.swp
+*.swo
+
+# System files
+.DS_Store
