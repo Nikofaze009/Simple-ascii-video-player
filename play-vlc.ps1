@@ -1,160 +1,136 @@
-Write-Host "=== VLC ASCII Video Player ===" -ForegroundColor Green
+﻿Write-Host "=== VLC ASCII Video Player ===" -ForegroundColor Green
 Write-Host ""
 
-$vlcPath = "C:\Program Files\VideoLAN\VLC\vlc.exe"
-
-if (-not (Test-Path $vlcPath)) {
-    Write-Host "VLC not found at $vlcPath" -ForegroundColor Red
-    Write-Host "Please install VLC or update the path in this script" -ForegroundColor Red
-    exit 1
-}
-
-# Function to read input with clipboard support
-function Read-HostWithClipboard {
-    param([string]$Prompt)
-    
-    Write-Host $Prompt -ForegroundColor Cyan
-    Write-Host "(Tip: Right-click to paste or use Shift+Insert)" -ForegroundColor Gray
-    
-    # Enable paste functionality in PowerShell console
-    $input = $Host.UI.ReadLine()
-    return $input
-}
-
-# Function to open file dialog
+# Function to open file browser
 function Show-FileDialog {
     Add-Type -AssemblyName System.Windows.Forms
     
     $fileDialog = New-Object System.Windows.Forms.OpenFileDialog
     $fileDialog.Title = "Select Video File"
     $fileDialog.Filter = "Video Files|*.mp4;*.avi;*.mkv;*.mov;*.wmv;*.flv;*.webm;*.m4v|All Files|*.*"
-    $fileDialog.InitialDirectory = "C:\Users\prath\Downloads"
+    $fileDialog.InitialDirectory = "$env:USERPROFILE\Downloads"
     
-    if ($fileDialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+    if ($fileDialog.ShowDialog() -eq "OK") {
         return $fileDialog.FileName
-    } else {
-        return $null
     }
+    return $null
 }
-function Get-VideoFiles {
-    $commonVideoPaths = @(
-        "C:\Users\prath\Downloads",
-        (Get-Location).Path,
-        "$env:USERPROFILE\Videos",
-        "$env:USERPROFILE\Desktop"
-    )
-    
-    $videoExtensions = @("*.mp4", "*.avi", "*.mkv", "*.mov", "*.wmv", "*.flv", "*.webm", "*.m4v")
-    $allVideos = @()
-    
-    foreach ($path in $commonVideoPaths) {
-        if (Test-Path $path) {
-            foreach ($ext in $videoExtensions) {
-                $videos = Get-ChildItem -Path $path -Filter $ext -ErrorAction SilentlyContinue
-                foreach ($video in $videos) {
-                    $allVideos += [PSCustomObject]@{
-                        Name = $video.Name
-                        FullPath = $video.FullName
-                        Directory = $video.Directory.Name
-                        Size = [math]::Round($video.Length / 1MB, 2)
-                    }
-                }
-            }
+
+# Stop any existing VLC processes
+Get-Process vlc -ErrorAction SilentlyContinue | Stop-Process -Force
+
+$vlcPath = "C:\Program Files\VideoLAN\VLC\vlc.exe"
+
+if (-not (Test-Path $vlcPath)) {
+    Write-Host "VLC not found at $vlcPath" -ForegroundColor Red
+    Write-Host "Please install VLC Media Player" -ForegroundColor Red
+    Read-Host "Press Enter to exit"
+    exit 1
+}
+
+# Scan for video files
+$videoExtensions = @("*.mp4", "*.avi", "*.mkv", "*.mov", "*.wmv")
+$searchPaths = @(
+    "$env:USERPROFILE\Downloads",
+    "$env:USERPROFILE\Videos", 
+    "$env:USERPROFILE\Desktop",
+    "."
+)
+
+$videos = @()
+foreach ($path in $searchPaths) {
+    if (Test-Path $path) {
+        foreach ($ext in $videoExtensions) {
+            $found = Get-ChildItem -Path $path -Filter $ext -ErrorAction SilentlyContinue
+            $videos += $found
         }
     }
-    
-    return $allVideos | Sort-Object Name -Unique
 }
 
-# Get all video files
-Write-Host "Scanning for video files..." -ForegroundColor Yellow
-$videos = Get-VideoFiles
-
 if ($videos.Count -eq 0) {
-    Write-Host "No video files found in common locations!" -ForegroundColor Red
-    $customPath = Read-HostWithClipboard "Please enter the full path to your video file:"
+    Write-Host "No video files found!" -ForegroundColor Red
+    $videoPath = Read-Host "Enter video file path"
     
-    if (Test-Path $customPath) {
-        $videoPath = $customPath
-    } else {
-        Write-Host "File not found: $customPath" -ForegroundColor Red
+    if (-not (Test-Path $videoPath)) {
+        Write-Host "File not found!" -ForegroundColor Red
+        Read-Host "Press Enter to exit"
         exit 1
     }
 } else {
-    # Display video options
-    Write-Host ""
-    Write-Host "Found $($videos.Count) video files:" -ForegroundColor Green
-    Write-Host ""
-    
+    Write-Host "Found videos:" -ForegroundColor Green
     for ($i = 0; $i -lt $videos.Count; $i++) {
-        $video = $videos[$i]
-        Write-Host "[$($i + 1)] $($video.Name)" -ForegroundColor Cyan
-        Write-Host "    Location: $($video.Directory) | Size: $($video.Size) MB" -ForegroundColor Gray
-        Write-Host ""
+        Write-Host "[$($i + 1)] $($videos[$i].Name)" -ForegroundColor Cyan
     }
-    
-    Write-Host "[0] Enter custom path" -ForegroundColor Yellow
+    Write-Host ""
+    Write-Host "[0] Enter custom file path" -ForegroundColor Yellow
     Write-Host "[B] Browse for file" -ForegroundColor Magenta
     Write-Host ""
     
-    do {
-        $choice = Read-Host "Select video (1-$($videos.Count), 0 for custom path, or B to browse)"
+    $choice = Read-Host "Select option (1-$($videos.Count), 0 for custom path, B to browse)"
+    
+    if ($choice -eq "0") {
+        $videoPath = Read-Host "Enter full path to video file"
+        if (-not (Test-Path $videoPath)) {
+            Write-Host "File not found!" -ForegroundColor Red
+            Read-Host "Press Enter to exit"
+            exit 1
+        }
+    }
+    elseif ($choice -eq "B" -or $choice -eq "b") {
+        Write-Host "Opening file browser..." -ForegroundColor Cyan
+        $videoPath = Show-FileDialog
         
-        if ($choice -eq "0") {
-            $customPath = Read-HostWithClipboard "Enter the full path to your video file:"
-            
-            if (Test-Path $customPath) {
-                $videoPath = $customPath
-                break
-            } else {
-                Write-Host "File not found: $customPath" -ForegroundColor Red
-                continue
-            }
+        if (-not $videoPath -or -not (Test-Path $videoPath)) {
+            Write-Host "No file selected or file not found!" -ForegroundColor Red
+            Read-Host "Press Enter to exit"
+            exit 1
         }
-        elseif ($choice -eq "B" -or $choice -eq "b") {
-            Write-Host "Opening file browser..." -ForegroundColor Cyan
-            $customPath = Show-FileDialog
-            
-            if ($customPath -and (Test-Path $customPath)) {
-                $videoPath = $customPath
-                break
-            } else {
-                Write-Host "No file selected or file not found." -ForegroundColor Red
-                continue
-            }
-        }
-        elseif ($choice -match "^\d+$" -and [int]$choice -ge 1 -and [int]$choice -le $videos.Count) {
-            $selectedVideo = $videos[[int]$choice - 1]
-            $videoPath = $selectedVideo.FullPath
-            break
-        } else {
-            Write-Host "Invalid selection. Please choose 1-$($videos.Count) or 0." -ForegroundColor Red
-        }
-    } while ($true)
+    }
+    elseif ($choice -match "^\d+$" -and [int]$choice -ge 1 -and [int]$choice -le $videos.Count) {
+        $videoPath = $videos[[int]$choice - 1].FullName
+    } else {
+        Write-Host "Invalid selection!" -ForegroundColor Red
+        exit 1
+    }
 }
 
 Write-Host ""
-Write-Host "Selected: $(Split-Path $videoPath -Leaf)" -ForegroundColor Green
-Write-Host "Starting VLC with synchronized ASCII output and audio..." -ForegroundColor Yellow
-Write-Host "Controls: Space = Pause/Play, Q = Quit, F = Fullscreen" -ForegroundColor Cyan
+Write-Host "Playing: $(Split-Path $videoPath -Leaf)" -ForegroundColor Green
+Write-Host "File path: $videoPath" -ForegroundColor Gray
+Write-Host "Starting VLC..." -ForegroundColor Yellow
 Write-Host ""
-Write-Host "Starting in 3 seconds..." -ForegroundColor Yellow
 
-Start-Sleep -Seconds 3
+# Test if the video file is accessible
+if (-not (Test-Path "$videoPath")) {
+    Write-Host "Error: Video file not found at $videoPath" -ForegroundColor Red
+    Read-Host "Press Enter to exit"
+    exit 1
+}
 
 try {
-    # Try with libcaca (colored ASCII)
-    Write-Host "Attempting colored ASCII playback..." -ForegroundColor Cyan
-    & $vlcPath --intf dummy --vout caca --no-video-title-show --play-and-exit $videoPath
+    # Try ASCII output first
+    Write-Host "Attempting ASCII playback..." -ForegroundColor Cyan
+    Write-Host "Press 'Q' to quit VLC when it opens" -ForegroundColor Gray
     
-    if ($LASTEXITCODE -ne 0) {
-        # Fallback to aalib (monochrome ASCII)  
-        Write-Host "Falling back to monochrome ASCII..." -ForegroundColor Yellow
-        & $vlcPath --intf dummy --vout aa --no-video-title-show --play-and-exit $videoPath
+    # Try with caca (colored ASCII) in a new window
+    $process = Start-Process -FilePath $vlcPath -ArgumentList "--intf","dummy","--vout","caca","--play-and-exit","$videoPath" -Wait -PassThru -WindowStyle Normal
+    
+    if ($process.ExitCode -ne 0) {
+        Write-Host "ASCII failed, opening regular VLC window..." -ForegroundColor Yellow
+        Write-Host "Video will play in VLC media player window" -ForegroundColor Gray
+        
+        # Launch regular VLC with visible interface
+        Start-Process -FilePath $vlcPath -ArgumentList "$videoPath" -Wait
     }
 }
 catch {
-    Write-Host "Error running VLC: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "Error: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "Trying basic VLC launch..." -ForegroundColor Yellow
+    Start-Process -FilePath $vlcPath -ArgumentList "$videoPath"
+}
+finally {
+    # Cleanup
+    Get-Process vlc -ErrorAction SilentlyContinue | Stop-Process -Force
 }
 
 Write-Host ""
